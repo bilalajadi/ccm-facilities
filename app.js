@@ -62,10 +62,11 @@ async function tryLogin(e) {
   e.preventDefault();
   const f = e.target.elements, btn = e.target.querySelector('button');
   btn.disabled = true; btn.textContent = 'Signing in…'; $('#loginerr').textContent = '';
-  const u = await Store.signIn(f.username.value, f.password.value).catch(() => null);
-  if (!u) {
+  let u;
+  try { u = await Store.signIn(f.username.value, f.password.value) }
+  catch (err) {
     btn.disabled = false; btn.textContent = 'Sign in';
-    $('#loginerr').textContent = 'Username or password is not right. Try again.';
+    $('#loginerr').textContent = err.message;
     f.password.value = ''; f.password.focus(); return;
   }
   ui.user = u.id; ui.tab = u.role === 'manager' ? 'overview' : 'today';
@@ -417,11 +418,13 @@ function splash(msg) {
 }
 (async function boot() {
   if (!Store.configured()) return splash('Not connected yet: add the Supabase URL and key to <code>config.js</code>.');
+  if (!window.supabase) return splash('Could not load the app. Check your internet connection and reload the page.');
   splash('Loading…');
-  Store.init();
+  try { Store.init() } catch (e) { return splash('Could not start: ' + esc(e.message)) }
   // Re-render on live changes, but never while someone is typing in a form.
   Store.onChange(() => { if (ui.user && !document.activeElement?.closest('form')) render() });
-  const u = await Store.restore().catch(() => null);
+  // Picking up a saved login must never block the sign-in screen for more than a few seconds.
+  const u = await withTimeout(Store.restore(), 8000).catch(() => null);
   if (u) { ui.user = u.id; ui.tab = u.role === 'manager' ? 'overview' : 'today' }
   render();
 })();

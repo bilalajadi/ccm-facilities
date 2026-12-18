@@ -3,6 +3,9 @@
 // instant) and are then saved to Supabase. Any change from another device triggers a reload.
 
 const EMAIL_DOMAIN = '@staff.example.com'; // must match create_staff() in supabase/setup.sql
+// Never let a slow network leave the app spinning forever.
+const withTimeout = (p, ms, msg = 'The connection is too slow or offline. Check signal or Wi-Fi and try again.') =>
+  Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
 const ms = t => (t ? Date.parse(t) : 0);
 const iso = t => (t ? new Date(t).toISOString() : null);
 
@@ -30,7 +33,9 @@ const Store = {
 
   init() {
     this.sb = supabase.createClient(CCM_CONFIG.supabaseUrl, CCM_CONFIG.supabaseKey, {
-      auth: { persistSession: true, autoRefreshToken: true },
+      // The default cross-tab lock can stall sign-in on some phones after the app is
+      // backgrounded; this app only needs one tab, so run auth steps directly.
+      auth: { persistSession: true, autoRefreshToken: true, lock: (_name, _timeout, fn) => fn() },
     });
     // When a phone wakes the app back up, fetch anything missed while it slept.
     document.addEventListener('visibilitychange', () => { if (!document.hidden && this.me) this.reload() });
@@ -50,10 +55,14 @@ const Store = {
     if (!data.session) return null;
     return this.afterSignIn(data.session.user.id);
   },
+  // Returns the profile, or throws with a message that says what went wrong.
   async signIn(username, password) {
-    const { data, error } = await this.sb.auth.signInWithPassword({ email: username.trim().toLowerCase() + EMAIL_DOMAIN, password });
-    if (error) return null;
-    return this.afterSignIn(data.user.id);
+    const email = username.trim().toLowerCase().replace(/\s+/g, '') + EMAIL_DOMAIN;
+    const { data, error } = await withTimeout(this.sb.auth.signInWithPassword({ email, password }), 15000);
+    if (error) throw new Error(/invalid/i.test(error.message) ? 'Username or password is not right. Try again.' : error.message);
+    const me = await withTimeout(this.afterSignIn(data.user.id), 15000);
+    if (!me) throw new Error('This account has been switched off. Ask the manager.');
+    return me;
   },
   async afterSignIn(uid) {
     const { data: p } = await this.sb.from('profiles').select('*').eq('id', uid).maybeSingle();
