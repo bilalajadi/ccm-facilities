@@ -2,6 +2,6 @@
 // row-level security rules in supabase/setup.sql decide what each signed-in person can do.
 // When moving to CCM's own Supabase account, change these two values and run setup.sql there.
 window.CCM_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://qbhspyjeliqhvwipzfkj.supabase.co',
+  supabaseKey: 'sb_publishable_kEvrjTa9rDsW2TkdQucGIQ_aSkBKNrD',
 };
